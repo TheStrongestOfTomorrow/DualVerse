@@ -3,31 +3,61 @@ name: Build & Release APK
 on:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
+# Least privilege by default; the build job elevates to write for releases.
 permissions:
-  contents: write
+  contents: read
+
+# Serialize runs per ref; only cancel superseded PR builds, never a release build.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: write
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
+    - name: Validate Gradle wrapper
+      uses: gradle/actions/wrapper-validation@v5
+
     - name: Set up JDK 17
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v6
       with:
         java-version: '17'
         distribution: 'temurin'
-        cache: gradle
 
-    - name: Setup Android SDK
-      uses: android-actions/setup-android@v3
+    - name: Set up Gradle (caching)
+      uses: gradle/actions/setup-gradle@v5
+
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@v4
+
+    - name: Cache Android SDK (NDK, CMake, platforms)
+      uses: actions/cache@v6
+      with:
+        path: /usr/local/lib/android/sdk
+        key: android-sdk-${{ runner.os }}-v1
+        restore-keys: |
+          android-sdk-${{ runner.os }}-
+
+    - name: Cache container ROM
+      id: rom-cache
+      uses: actions/cache@v6
+      with:
+        path: app/src/main/assets/rootfs.7z
+        key: rom-twoyi-0.5.4
 
     - name: Download ROM
       run: bash scripts/download-rom.sh
@@ -35,31 +65,26 @@ jobs:
     - name: Grant execute permission
       run: chmod +x gradlew
 
-    - name: Validate Gradle wrapper
-      uses: gradle/actions/wrapper-validation@v3
-
-    - name: Build Debug APK
-      run: ./gradlew assembleDebug --no-daemon --stacktrace
-
-    - name: Build Release APK
-      run: ./gradlew assembleRelease --no-daemon --stacktrace
+    - name: Build Debug & Release APK
+      run: ./gradlew assembleDebug assembleRelease --stacktrace
 
     - name: Get version
       id: version
       run: |
-        VERSION="v$(date +'%Y.%m.%d')-$(git rev-parse --short HEAD)"
-        echo "version=$VERSION" >> $GITHUB_OUTPUT
+        VERSION="v$(date -u +'%Y.%m.%d')-$(git rev-parse --short HEAD)"
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+        echo "builtAt=$(date -u +'%Y-%m-%d %H:%M UTC')" >> "$GITHUB_OUTPUT"
         echo "Version: $VERSION"
 
     - name: List build outputs
       run: |
-        echo "=== Debug APK ===" 
+        echo "=== Debug APK ==="
         ls -la app/build/outputs/apk/debug/ || echo "No debug output"
         echo "=== Release APK ==="
         ls -la app/build/outputs/apk/release/ || echo "No release output"
 
     - name: Upload Debug APK Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: DualVerse-Debug
         path: app/build/outputs/apk/debug/app-debug.apk
@@ -67,48 +92,55 @@ jobs:
         if-no-files-found: error
 
     - name: Upload Release APK Artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: DualVerse-Release
         path: app/build/outputs/apk/release/app-release-unsigned.apk
         retention-days: 30
-        if-no-files-found: warn
+        if-no-files-found: error
 
-    - name: Rename APKs for release
+    # ---- Release steps (main pushes and manual runs only, never PRs) ----
+    - name: Prepare release files
+      if: github.event_name != 'pull_request'
       run: |
-        cp app/build/outputs/apk/debug/app-debug.apk DualVerse-${{ steps.version.outputs.version }}-beta.apk
-        cp app/build/outputs/apk/release/app-release-unsigned.apk DualVerse-${{ steps.version.outputs.version }}-normal.apk || true
+        cp app/build/outputs/apk/debug/app-debug.apk "DualVerse-${{ steps.version.outputs.version }}-beta.apk"
+        cp app/build/outputs/apk/release/app-release-unsigned.apk "DualVerse-${{ steps.version.outputs.version }}-normal.apk"
+        sha256sum DualVerse-*.apk > checksums.txt
+        cat checksums.txt
 
     - name: Delete old releases
-      uses: dev-drprasad/delete-older-releases@v0.3.2
+      if: github.event_name != 'pull_request'
+      uses: dev-drprasad/delete-older-releases@v0.3.4
       with:
         keep_latest: 3
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Create Release
-      uses: softprops/action-gh-release@v2
+      if: github.event_name != 'pull_request'
+      uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ steps.version.outputs.version }}
         name: DualVerse ${{ steps.version.outputs.version }}
         body: |
           ## DualVerse ${{ steps.version.outputs.version }}
-          
+
           **Commit:** `${{ github.sha }}`
-          **Date:** ${{ github.event.head_commit.timestamp }}
-          
+          **Date:** ${{ steps.version.outputs.builtAt }}
+
           ### 📥 Downloads
-          
+
           | File | Description |
           |------|-------------|
           | `DualVerse-${{ steps.version.outputs.version }}-beta.apk` | Beta build (Debug) |
           | `DualVerse-${{ steps.version.outputs.version }}-normal.apk` | Normal build (Release Unsigned) |
-          
+          | `checksums.txt` | SHA-256 checksums for both APKs |
+
           ### 📱 Requirements
           - Android 8.0+ (API 26+)
           - ARM64 device
           - 500MB+ free storage
-          
+
           ### ⚠️ Note
           This is an **unsigned** build. You may need to enable "Install from unknown sources" in your device settings.
         draft: false
@@ -116,19 +148,6 @@ jobs:
         files: |
           DualVerse-${{ steps.version.outputs.version }}-beta.apk
           DualVerse-${{ steps.version.outputs.version }}-normal.apk
+          checksums.txt
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # Separate job for error reporting
-  build-status:
-    needs: build
-    runs-on: ubuntu-latest
-    if: failure()
-    steps:
-    - name: Report build failure
-      run: |
-        echo "Build failed! Check the build job logs for details."
-        echo "Common issues:"
-        echo "1. Missing dependencies"
-        echo "2. SDK/NDK not properly installed"
-        echo "3. Gradle sync issues"

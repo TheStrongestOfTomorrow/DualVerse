@@ -8,7 +8,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
@@ -87,8 +86,11 @@ fun DualVerseTheme(
     
     if (!view.isInEditMode) {
         SideEffect {
+            // Edge-to-edge is enabled in MainActivity (enableEdgeToEdge), so the
+            // system bars stay transparent — only the icon appearance is themed.
+            // Writing window.statusBarColor here would be a deprecated no-op on
+            // API 35+ (targetSdk 36) and would fight the edge-to-edge setup.
             val window = (view.context as Activity).window
-            window.statusBarColor = colorScheme.surface.toArgb()
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
         }
     }

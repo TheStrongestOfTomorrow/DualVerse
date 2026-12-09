@@ -9,6 +9,7 @@
     <string name="channel_account_desc">Account status and login notifications</string>
     <string name="channel_game_status">Game Status</string>
     <string name="channel_game_status_desc">Game launch and session status notifications</string>
+    <string name="virtualization_notification_text">Managing the virtual Android container</string>
     
     <!-- General -->
     <string name="loading">Loading…</string>

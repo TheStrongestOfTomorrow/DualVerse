@@ -38,7 +38,8 @@
         android:theme="@style/Theme.DualVerse"
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="true"
-        tools:targetApi="34">
+        android:enableOnBackInvokedCallback="true"
+        tools:targetApi="36">
 
         <!-- Main Activity -->
         <activity
@@ -67,12 +68,6 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="virtualization" />
         </service>
-
-        <!-- Container Service -->
-        <service
-            android:name=".core.virtualization.ContainerService"
-            android:enabled="true"
-            android:exported="false" />
 
         <!-- Account Sync Service -->
         <service
