@@ -41,6 +41,10 @@ object ContainerLoader {
             System.loadLibrary("p7zip")
             System.loadLibrary(LOADER_LIB)
             System.loadLibrary(TWOYI_LIB)
+            // ContainerLoader's JNI entry points are compiled into dualverse-native
+            // (see native.cpp); without this the external funs throw
+            // UnsatisfiedLinkError at call time.
+            System.loadLibrary("dualverse-native")
 
             Log.i(TAG, "Native libraries loaded successfully")
             isLoaded = true

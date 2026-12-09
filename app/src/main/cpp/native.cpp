@@ -323,6 +323,49 @@ Java_com_dualverse_core_security_DeviceSpoofer_nativeInjectIdentity(
     env->ReleaseStringUTFChars(fingerprint, fingerprint_val);
 }
 
+// Container Loader
+// ContainerLoader's external funs live in Kotlin object
+// com.dualverse.core.container.ContainerLoader; libloader.so itself exports no
+// JNI symbols (it is a standalone loader binary), so these entry points are
+// provided here. They currently report an honest failure instead of crashing
+// the process with an UnsatisfiedLinkError — real container boot will be wired
+// up when the loader invocation is implemented.
+JNIEXPORT jint JNICALL
+Java_com_dualverse_core_container_ContainerLoader_nativeStartContainer(
+    JNIEnv* env, jobject thiz, jstring rootfs_path, jstring loader_path, jstring data_path) {
+    const char* rootfs = env->GetStringUTFChars(rootfs_path, nullptr);
+    const char* loader = env->GetStringUTFChars(loader_path, nullptr);
+    const char* data = env->GetStringUTFChars(data_path, nullptr);
+
+    LOGE("nativeStartContainer: loader invocation not implemented yet "
+         "(rootfs=%s loader=%s data=%s) — returning failure",
+         rootfs, loader, data);
+
+    env->ReleaseStringUTFChars(rootfs_path, rootfs);
+    env->ReleaseStringUTFChars(loader_path, loader);
+    env->ReleaseStringUTFChars(data_path, data);
+    return 0; // 0 => ContainerLoader converts this into Result.failure (no crash)
+}
+
+JNIEXPORT void JNICALL
+Java_com_dualverse_core_container_ContainerLoader_nativeStopContainer(
+    JNIEnv* env, jobject thiz, jint pid) {
+    LOGI("nativeStopContainer: pid=%d (no-op)", pid);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_dualverse_core_container_ContainerLoader_nativeInstallApp(
+    JNIEnv* env, jobject thiz, jstring apk_path, jstring package_name) {
+    LOGE("nativeInstallApp: not implemented yet");
+    return -1; // non-zero => ContainerLoader converts this into Result.failure
+}
+
+JNIEXPORT void JNICALL
+Java_com_dualverse_core_container_ContainerLoader_nativeLaunchApp(
+    JNIEnv* env, jobject thiz, jstring package_name) {
+    LOGE("nativeLaunchApp: not implemented yet");
+}
+
 // Library initialization
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
     LOGI("DualVerse Native Library loaded");

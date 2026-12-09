@@ -19,9 +19,10 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android-green.svg" alt="Platform">
-  <img src="https://img.shields.io/badge/API-24%2B-brightgreen.svg" alt="API Level">
+  <img src="https://img.shields.io/badge/API-26%2B-brightgreen.svg" alt="API Level">
   <img src="https://img.shields.io/badge/Size-~200MB%20ROM-blue.svg" alt="ROM Size">
   <img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License">
+  <a href="https://github.com/TheStrongestOfTomorrow/DualVerse/actions/workflows/build.yml"><img src="https://github.com/TheStrongestOfTomorrow/DualVerse/actions/workflows/build.yml/badge.svg" alt="Build & Release APK"></a>
 </p>
 
 ---
@@ -129,7 +130,7 @@ DualVerse creates a **completely isolated virtual Android environment** inside y
 ## 📥 Installation
 
 ### Requirements
-- Android 7.0 (API 24) or higher
+- Android 8.0 (API 26) or higher
 - 4GB RAM minimum (6GB+ recommended)
 - 500MB free storage (for ROM + apps)
 - ARM64-v8a processor
@@ -378,10 +379,10 @@ This section covers everything you need to test DualVerse locally and set up gam
 
 | Requirement | Minimum | Recommended |
 |-------------|---------|-------------|
-| Android Studio | Hedgehog (2023.1) | Latest |
+| Android Studio | Otter (2025.2) | Latest |
 | JDK | 17 | 21 |
-| Android SDK | API 24 | API 34 |
-| NDK | r22 | r25 |
+| Android SDK | API 26 | API 36 |
+| NDK | r27 | r28 |
 | Device RAM | 4GB | 8GB+ |
 | Device Storage | 1GB free | 2GB+ free |
 

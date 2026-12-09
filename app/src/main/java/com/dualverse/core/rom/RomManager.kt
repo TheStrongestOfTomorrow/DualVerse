@@ -2,6 +2,7 @@ package com.dualverse.core.rom
 
 import android.content.Context
 import android.util.Log
+import com.hzy.libp7zip.P7ZipApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.*
@@ -147,8 +148,8 @@ object RomManager {
             progressCallback?.invoke(40)
             Log.i(TAG, "Copied rootfs.7z (${rootfsFile.length()} bytes)")
 
-            // Extract using native library
-            val result = extract7z(context, rootfsFile, context.dataDir)
+            // Extract using the bundled p7zip library
+            val result = extract7z(rootfsFile, context.dataDir)
             
             progressCallback?.invoke(95)
 
@@ -254,13 +255,18 @@ object RomManager {
     }
 
     /**
-     * Extracts 7z archive using native library.
+     * Extracts 7z archive using the bundled libp7zip.so (hzy/AndroidP7zip API).
+     * The old `RomManager.nativeExtract7z` symbol never existed in any of the
+     * shipped .so files, which made every extraction fail with an
+     * UnsatisfiedLinkError; going through [P7ZipApi] resolves the real export.
      */
-    private fun extract7z(context: Context, archive: File, destDir: File): Int {
+    private fun extract7z(archive: File, destDir: File): Int {
         return try {
-            nativeExtract7z(archive.absolutePath, destDir.absolutePath)
+            val command = "7z x \"${archive.absolutePath}\" -o\"${destDir.absolutePath}\" -y"
+            Log.d(TAG, "Extracting archive with p7zip: $command")
+            P7ZipApi.executeCommand(command)
         } catch (e: UnsatisfiedLinkError) {
-            Log.e(TAG, "Native library not loaded", e)
+            Log.e(TAG, "p7zip native library not loaded", e)
             -1
         }
     }
@@ -288,8 +294,6 @@ object RomManager {
         }
         return dir.delete()
     }
-
-    private external fun nativeExtract7z(archivePath: String, destPath: String): Int
 
     init {
         try {
