@@ -146,11 +146,22 @@ jobs:
 
     - name: Delete old releases
       if: github.event_name != 'pull_request'
-      uses: dev-drprasad/delete-older-releases@v0.3.4
-      with:
-        keep_latest: 3
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        # Keep the 3 newest releases, delete the rest.
+        # Plain gh CLI instead of dev-drprasad/delete-older-releases, whose
+        # current release still targets the deprecated Node.js 20 runtime.
+        ids=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+          --jq 'sort_by(.created_at) | reverse | .[3:] | .[] | .id')
+        if [ -n "$ids" ]; then
+          while read -r id; do
+            echo "Deleting old release id=${id}"
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${id}"
+          done <<< "$ids"
+        else
+          echo "3 or fewer releases — nothing to delete"
+        fi
 
     - name: Create Release
       if: github.event_name != 'pull_request'
