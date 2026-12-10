@@ -66,7 +66,43 @@ jobs:
       run: chmod +x gradlew
 
     - name: Build Debug & Release APK
-      run: ./gradlew assembleDebug assembleRelease --stacktrace
+      run: |
+        emit_annotation() {
+          local title="$1" file="$2"
+          local msg
+          msg=$(head -c 60000 "$file")
+          msg=${msg//%/\\%25}
+          msg=${msg//$'\r'/}
+          msg=${msg//$'\n'/%0A}
+          echo "::error title=${title}::${msg}"
+        }
+
+        set +e
+        echo "== Phase 1: Gradle configuration =="
+        ./gradlew help --stacktrace > gradle-config.log 2>&1
+        CFG=$?
+        if [ $CFG -ne 0 ]; then
+          tail -n 150 gradle-config.log
+          emit_annotation "Gradle configuration failed" gradle-config.log
+          exit 1
+        fi
+        echo "Configuration OK"
+
+        echo "== Phase 2: full build =="
+        ./gradlew assembleDebug assembleRelease --stacktrace > gradle-build.log 2>&1
+        STATUS=$?
+        if [ $STATUS -ne 0 ]; then
+          tail -n 250 gradle-build.log
+          if grep -q "What went wrong" gradle-build.log; then
+            awk '/What went wrong/{flag=1} flag{print} /Try:|BUILD FAILED/{if(flag) exit}' gradle-build.log > failure-excerpt.txt
+          else
+            tail -n 120 gradle-build.log > failure-excerpt.txt
+          fi
+          emit_annotation "Gradle build failed" failure-excerpt.txt
+        else
+          tail -n 20 gradle-build.log
+        fi
+        exit $STATUS
 
     - name: Get version
       id: version
