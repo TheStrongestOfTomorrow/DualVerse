@@ -6,9 +6,26 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Stable signing identity so every release installs over the previous one.
+// The keystore is committed on purpose: this is a public demo distribution and
+// Android refuses to install unsigned APKs ("App not installed"). For a
+// production release, move the keystore + passwords to CI secrets instead.
+val dvKeystore = rootProject.file("keystore/dualverse.keystore")
+
 android {
     namespace = "com.dualverse"
     compileSdk = 36
+
+    signingConfigs {
+        if (dvKeystore.exists()) {
+            create("dvRelease") {
+                storeFile = dvKeystore
+                storePassword = providers.environmentVariable("DV_STORE_PASSWORD").orElse("dualverse").get()
+                keyAlias = providers.environmentVariable("DV_KEY_ALIAS").orElse("dualverse").get()
+                keyPassword = providers.environmentVariable("DV_KEY_PASSWORD").orElse("dualverse").get()
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.dualverse"
@@ -39,10 +56,22 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Signed release => app-release.apk (installable) instead of
+            // app-release-unsigned.apk, which Android refuses to install.
+            if (dvKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("dvRelease")
+            }
         }
         debug {
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
+            // Sign CI "beta" (debug) builds with the same stable key so each
+            // release can be installed over the previous one. Without this,
+            // every CI run generates a fresh debug.keystore and upgrades fail
+            // with "App not installed" (signature mismatch).
+            if (dvKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("dvRelease")
+            }
         }
     }
 
