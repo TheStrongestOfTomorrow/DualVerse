@@ -44,21 +44,11 @@ jobs:
     - name: Set up Android SDK
       uses: android-actions/setup-android@v4
 
-    # Cache only the heavy AGP-downloaded bits. Caching the entire SDK was
-    # ~5 GB (x2 entries = 10 GB, the whole repo cache quota), which caused
-    # evictions and corrupt restores ("tar failed with exit code 2").
-    - name: Cache Android NDK & CMake
-      uses: actions/cache@v6
-      with:
-        path: |
-          /usr/local/lib/android/sdk/ndk
-          /usr/local/lib/android/sdk/cmake
-        key: android-ndk-cmake-${{ runner.os }}-v1
-        restore-keys: |
-          android-ndk-cmake-${{ runner.os }}-
-
-    - name: Ensure cache paths exist
-      run: mkdir -p /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake
+    # No Android SDK/NDK caching: the runner image already ships the NDK
+    # (pinned via ndkVersion in app/build.gradle.kts), platform android-36 and
+    # build-tools. Caching them (~5 GB) exceeded the 10 GB repo cache quota and
+    # caused evictions + corrupt restores ("tar failed with exit code 2").
+    # Only the ~200 MB ROM and Gradle caches remain.
 
     - name: Cache container ROM
       id: rom-cache

@@ -15,6 +15,10 @@ val dvKeystore = rootProject.file("keystore/dualverse.keystore")
 android {
     namespace = "com.dualverse"
     compileSdk = 36
+    // Pin to the NDK preinstalled on GitHub's ubuntu-24.04 runners so CI never
+    // has to download the ~2.75 GB NDK (and we don't need to cache it, which
+    // previously blew the 10 GB repo cache quota and caused tar/restore warnings).
+    ndkVersion = "27.3.13750724"
 
     signingConfigs {
         if (dvKeystore.exists()) {
