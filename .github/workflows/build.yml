@@ -29,6 +29,50 @@ jobs:
       with:
         fetch-depth: 0
 
+    # Signing material lives in repository secrets, never in the repo itself
+    # (Settings → Secrets and variables → Actions → New repository secret):
+    #   DV_KEYSTORE_B64, DV_STORE_PASSWORD, DV_KEY_ALIAS, DV_KEY_PASSWORD
+    # Until all four exist the build stays green but unsigned and the release
+    # steps below are skipped; once they're set, the next push to main
+    # publishes signed releases again.
+    - name: Materialize release keystore from secrets
+      id: signing
+      env:
+        DV_KEYSTORE_B64: ${{ secrets.DV_KEYSTORE_B64 }}
+        DV_STORE_PASSWORD: ${{ secrets.DV_STORE_PASSWORD }}
+        DV_KEY_ALIAS: ${{ secrets.DV_KEY_ALIAS }}
+        DV_KEY_PASSWORD: ${{ secrets.DV_KEY_PASSWORD }}
+      run: |
+        set_count=0
+        for v in "$DV_KEYSTORE_B64" "$DV_STORE_PASSWORD" "$DV_KEY_ALIAS" "$DV_KEY_PASSWORD"; do
+          if [ -n "$v" ]; then set_count=$((set_count + 1)); fi
+        done
+
+        if [ "$set_count" -eq 0 ]; then
+          echo "Signing secrets not configured yet — building unsigned."
+          echo "Add DV_KEYSTORE_B64 / DV_STORE_PASSWORD / DV_KEY_ALIAS / DV_KEY_PASSWORD"
+          echo "under Settings → Secrets and variables → Actions to enable signed releases."
+          echo "available=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ "$set_count" -ne 4 ]; then
+          echo "::error title=Incomplete signing secrets::$set_count of 4 signing secrets are set. All four are required: DV_KEYSTORE_B64, DV_STORE_PASSWORD, DV_KEY_ALIAS, DV_KEY_PASSWORD."
+          exit 1
+        fi
+
+        mkdir -p keystore
+        if ! printf '%s' "$DV_KEYSTORE_B64" | tr -d '\n\r ' | base64 -d > keystore/dualverse.keystore; then
+          echo "::error title=Bad DV_KEYSTORE_B64::The secret could not be base64-decoded. Re-copy the value from keystore/DV_KEYSTORE_B64.txt exactly."
+          rm -f keystore/dualverse.keystore
+          exit 1
+        fi
+        echo "DV_KEYSTORE_PATH=$PWD/keystore/dualverse.keystore" >> "$GITHUB_ENV"
+        echo "DV_STORE_PASSWORD=$DV_STORE_PASSWORD" >> "$GITHUB_ENV"
+        echo "DV_KEY_ALIAS=$DV_KEY_ALIAS" >> "$GITHUB_ENV"
+        echo "DV_KEY_PASSWORD=$DV_KEY_PASSWORD" >> "$GITHUB_ENV"
+        echo "available=true" >> "$GITHUB_OUTPUT"
+        echo "Release keystore materialized from secrets."
+
     - name: Validate Gradle wrapper
       uses: gradle/actions/wrapper-validation@v5
 
@@ -131,11 +175,13 @@ jobs:
         name: DualVerse-Release
         path: app/build/outputs/apk/release/app-release.apk
         retention-days: 30
-        if-no-files-found: error
+        # Signed builds must produce the APK; the unsigned fallback (secrets
+        # not configured yet) only warns so runs stay green.
+        if-no-files-found: ${{ steps.signing.outputs.available == 'true' && 'error' || 'warn' }}
 
-    # ---- Release steps (main pushes and manual runs only, never PRs) ----
+    # ---- Release steps (signed main pushes only — never PRs, never unsigned) ----
     - name: Prepare release files
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && steps.signing.outputs.available == 'true'
       run: |
         cp app/build/outputs/apk/debug/app-debug.apk "DualVerse-${{ steps.version.outputs.version }}-beta.apk"
         cp app/build/outputs/apk/release/app-release.apk "DualVerse-${{ steps.version.outputs.version }}-normal.apk"
@@ -143,7 +189,7 @@ jobs:
         cat checksums.txt
 
     - name: Delete old releases
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && steps.signing.outputs.available == 'true'
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
@@ -162,7 +208,7 @@ jobs:
         fi
 
     - name: Create Release
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && steps.signing.outputs.available == 'true'
       uses: softprops/action-gh-release@v3
       with:
         tag_name: ${{ steps.version.outputs.version }}
@@ -178,7 +224,7 @@ jobs:
           | File | Description |
           |------|-------------|
           | `DualVerse-${{ steps.version.outputs.version }}-beta.apk` | Beta build (Debug) |
-          | `DualVerse-${{ steps.version.outputs.version }}-normal.apk` | Normal build (Release Unsigned) |
+          | `DualVerse-${{ steps.version.outputs.version }}-normal.apk` | Normal build (Release, signed) |
           | `checksums.txt` | SHA-256 checksums for both APKs |
 
           ### 📱 Requirements

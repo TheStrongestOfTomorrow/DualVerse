@@ -7,10 +7,16 @@ plugins {
 }
 
 // Stable signing identity so every release installs over the previous one.
-// The keystore is committed on purpose: this is a public demo distribution and
-// Android refuses to install unsigned APKs ("App not installed"). For a
-// production release, move the keystore + passwords to CI secrets instead.
-val dvKeystore = rootProject.file("keystore/dualverse.keystore")
+// Android refuses to install unsigned APKs ("App not installed"), and the
+// signature must stay identical across releases so installs update in place.
+// CI materializes the keystore from the DV_KEYSTORE_B64 repository secret and
+// exports DV_KEYSTORE_PATH (plus DV_STORE_PASSWORD / DV_KEY_ALIAS /
+// DV_KEY_PASSWORD). Locally, drop keystore/dualverse.keystore into the repo.
+// With neither present the build falls back to auto-debug signing, which is
+// fine for local development.
+val dvKeystore = rootProject.file(
+    providers.environmentVariable("DV_KEYSTORE_PATH").orNull ?: "keystore/dualverse.keystore"
+)
 
 android {
     namespace = "com.dualverse"
