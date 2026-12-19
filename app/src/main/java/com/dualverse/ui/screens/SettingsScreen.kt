@@ -21,6 +21,82 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.message) {
+        uiState.message?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearMessage()
+        }
+    }
+
+    if (uiState.showMemoryDialog) {
+        var memory by remember(uiState.memoryAllocation) { mutableStateOf(uiState.memoryAllocation.toFloat()) }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissDialogs() },
+            title = { Text("Memory Allocation") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Slider(
+                        value = memory,
+                        onValueChange = { memory = it },
+                        valueRange = 1024f..8192f,
+                        steps = 13
+                    )
+                    Text("${memory.toInt()} MB", style = MaterialTheme.typography.bodyLarge)
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewModel.setMemoryAllocation(memory.toInt()) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { viewModel.dismissDialogs() }) { Text("Cancel") } }
+        )
+    }
+
+    if (uiState.showCpuDialog) {
+        var cores by remember(uiState.cpuCores) { mutableStateOf(uiState.cpuCores.toFloat()) }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissDialogs() },
+            title = { Text("CPU Cores") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Slider(
+                        value = cores,
+                        onValueChange = { cores = it },
+                        valueRange = 2f..8f,
+                        steps = 5
+                    )
+                    Text("${cores.toInt()} cores", style = MaterialTheme.typography.bodyLarge)
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewModel.setCpuCores(cores.toInt()) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { viewModel.dismissDialogs() }) { Text("Cancel") } }
+        )
+    }
+
+    if (uiState.showLicenseDialog) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissDialogs() },
+            title = { Text("License") },
+            text = {
+                Text(
+                    "MIT License\n\nCopyright (c) 2026 DualVerse contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy " +
+                        "of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, " +
+                        "including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies " +
+                        "of the Software, and to permit persons to whom the Software is furnished to do so.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\"."
+                )
+            },
+            confirmButton = { TextButton(onClick = { viewModel.dismissDialogs() }) { Text("Close") } }
+        )
+    }
+
+    if (uiState.showClearDataDialog) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissDialogs() },
+            title = { Text("Clear all data?") },
+            text = { Text("Removes the cache and stops all clone sessions. Accounts and settings stay on this device.") },
+            confirmButton = { TextButton(onClick = { viewModel.confirmClearData() }) { Text("Clear") } },
+            dismissButton = { TextButton(onClick = { viewModel.dismissDialogs() }) { Text("Cancel") } }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -32,7 +108,8 @@ fun SettingsScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -116,7 +193,7 @@ fun SettingsScreen(
                     icon = Icons.Outlined.Info,
                     title = "Version",
                     subtitle = uiState.version,
-                    onClick = {}
+                    onClick = { viewModel.showVersion() }
                 )
                 SettingsItem(
                     icon = Icons.Outlined.Description,
@@ -236,5 +313,10 @@ data class SettingsUiState(
     val antiDetection: Boolean = true,
     val macRandomization: Boolean = true,
     val cacheSize: String = "128 MB",
-    val version: String = "1.0.0"
+    val version: String = "1.0.0",
+    val showMemoryDialog: Boolean = false,
+    val showCpuDialog: Boolean = false,
+    val showLicenseDialog: Boolean = false,
+    val showClearDataDialog: Boolean = false,
+    val message: String? = null
 )

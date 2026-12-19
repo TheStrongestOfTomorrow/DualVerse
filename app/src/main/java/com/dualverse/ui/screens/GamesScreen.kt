@@ -23,6 +23,14 @@ fun GamesScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var selectedFilter by remember { mutableStateOf(GameFilter.ALL) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.message) {
+        uiState.message?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearMessage()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -34,7 +42,8 @@ fun GamesScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -70,7 +79,14 @@ fun GamesScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(uiState.games, key = { it.packageName }) { game ->
+                // The filter chips previously changed only their own highlight —
+                // now they actually filter the list.
+                val filteredGames = when (selectedFilter) {
+                    GameFilter.ALL -> uiState.games
+                    GameFilter.INSTALLED -> uiState.games.filter { it.isInstalled && !it.isCloned }
+                    GameFilter.CLONED -> uiState.games.filter { it.isCloned }
+                }
+                items(filteredGames, key = { it.packageName }) { game ->
                     GameCard(
                         game = game,
                         onLaunchClick = { viewModel.launchGame(game.packageName) },
@@ -159,10 +175,12 @@ data class GameItem(
     val packageName: String,
     val name: String,
     val isCloned: Boolean = false,
-    val accountCount: Int = 0
+    val accountCount: Int = 0,
+    val isInstalled: Boolean = true
 )
 
 data class GamesUiState(
     val games: List<GameItem> = emptyList(),
-    val filter: GameFilter = GameFilter.ALL
+    val filter: GameFilter = GameFilter.ALL,
+    val message: String? = null
 )

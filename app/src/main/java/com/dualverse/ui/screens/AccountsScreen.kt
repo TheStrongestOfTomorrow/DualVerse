@@ -22,6 +22,28 @@ fun AccountsScreen(
     onNavigateBack: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.message, uiState.error) {
+        val err = uiState.error
+        when {
+            err != null -> {
+                snackbarHostState.showSnackbar(err)
+                viewModel.clearError()
+            }
+            uiState.message != null -> {
+                snackbarHostState.showSnackbar(uiState.message ?: "")
+                viewModel.clearMessage()
+            }
+        }
+    }
+
+    if (uiState.showAddDialog) {
+        AddAccountDialog(
+            onConfirm = { name, app -> viewModel.addAccount(name, app) },
+            onDismiss = { viewModel.dismissAddAccountDialog() }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -38,7 +60,8 @@ fun AccountsScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
@@ -148,5 +171,45 @@ data class AccountInfo(
 
 data class AccountsUiState(
     val accounts: List<AccountInfo> = emptyList(),
-    val showAddDialog: Boolean = false
+    val showAddDialog: Boolean = false,
+    val message: String? = null,
+    val error: String? = null
 )
+
+@Composable
+private fun AddAccountDialog(
+    onConfirm: (name: String, appName: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var app by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Account") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Account name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = app,
+                    onValueChange = { app = it },
+                    label = { Text("App (e.g. Roblox)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(name, app) }) { Text("Add") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

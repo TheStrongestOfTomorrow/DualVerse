@@ -1,6 +1,8 @@
 package com.dualverse.core.virtualization
 
+import android.app.ActivityManager
 import android.content.Context
+import com.dualverse.core.rom.RomManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -86,6 +88,20 @@ class VirtualMachineManager(
                 return@withContext Result.failure(allocation.exceptionOrNull()!!)
             }
             currentAllocation = allocation.getOrNull()
+
+            // The bundled rootfs has to be extracted on first use — nothing
+            // else in the app triggers this, so do it here before the
+            // container needs its ROM file.
+            if (!RomManager.isRomExtracted(context)) {
+                Timber.i("ROM not extracted yet — extracting rootfs (first run, may take a minute)")
+                val extractResult = RomManager.extractRootfs(context)
+                if (extractResult.isFailure) {
+                    val msg = extractResult.exceptionOrNull()?.message ?: "ROM extraction failed"
+                    _state.value = State.Error(msg)
+                    return@withContext Result.failure(extractResult.exceptionOrNull()!!)
+                }
+                Timber.i("ROM extraction finished")
+            }
 
             val containerResult = containerService.createContainer(
                 ContainerService.ContainerConfig(
@@ -190,12 +206,24 @@ class VirtualMachineManager(
      */
     fun allocateResources(config: ResourceConfig): Result<AllocationResult> {
         return try {
-            val availableMemory = Runtime.getRuntime().maxMemory() / (1024 * 1024)
+            // Device-wide memory, NOT Runtime.maxMemory() (that's the Java
+            // heap, ~256MB, which made this check fail on every device).
+            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memoryInfo = ActivityManager.MemoryInfo()
+            activityManager.getMemoryInfo(memoryInfo)
+            val availableMemory = memoryInfo.availMem / (1024 * 1024)
+            val totalMemory = memoryInfo.totalMem / (1024 * 1024)
             val requiredMemory = config.memoryMB
 
-            if (requiredMemory > availableMemory * 0.7) {
+            if (totalMemory < requiredMemory) {
                 return Result.failure(
-                    IllegalStateException("Insufficient memory. Required: ${requiredMemory}MB, Available: ${availableMemory}MB")
+                    IllegalStateException("Not enough RAM: ${requiredMemory}MB needed, device has ${totalMemory}MB total")
+                )
+            }
+            // Keep ~512MB of headroom so the host device stays responsive.
+            if (requiredMemory + 512 > availableMemory) {
+                return Result.failure(
+                    IllegalStateException("Insufficient free memory: ${requiredMemory}MB + 512MB headroom needed, ${availableMemory}MB currently free. Close other apps and retry.")
                 )
             }
 
@@ -267,9 +295,12 @@ class VirtualMachineManager(
     }
 
     private fun checkSystemRequirements(): Result<Unit> {
-        val abi = System.getProperty("os.arch") ?: ""
-        if (!abi.contains("arm", ignoreCase = true)) {
-            return Result.failure(IllegalStateException("Only ARM architecture is supported"))
+        // os.arch reports "aarch64" on 64-bit ARM devices — which does NOT
+        // contain the substring "arm", so the old check rejected every
+        // arm64 phone (the only kind we ship binaries for).
+        val abi = (System.getProperty("os.arch") ?: "").lowercase()
+        if (!abi.contains("arm") && !abi.contains("aarch64")) {
+            return Result.failure(IllegalStateException("Only ARM devices are supported (found: ${abi.ifBlank { "unknown" }})"))
         }
 
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N) {
@@ -278,19 +309,24 @@ class VirtualMachineManager(
 
         val dataDir = context.filesDir
         val freeSpace = dataDir.freeSpace / (1024 * 1024)
-        if (freeSpace < 500) {
-            return Result.failure(IllegalStateException("Insufficient storage. At least 500MB required"))
+        // Rootfs extraction needs room to expand, so require 1GB.
+        if (freeSpace < 1024) {
+            return Result.failure(IllegalStateException("Insufficient storage: ${freeSpace}MB free, at least 1024MB required"))
         }
 
         return Result.success(Unit)
     }
 
     private fun getRomFile(): File {
-        val romFile = File(context.filesDir, "rom/system.img")
-        if (!romFile.exists()) {
-            throw IllegalStateException("ROM file not found. Please reinstall the app.")
-        }
-        return romFile
+        // RomManager.extractRootfs unpacks rootfs.7z into dataDir/rootfs —
+        // the old hard-coded filesDir/rom/system.img path never existed.
+        val candidates = listOf(
+            File(context.dataDir, "rootfs/system.img"),
+            File(RomManager.getRootfsDir(context), "system.img"),
+            File(context.filesDir, "rom/system.img")
+        )
+        return candidates.firstOrNull { it.exists() }
+            ?: throw IllegalStateException("ROM file not found. The rootfs will be extracted automatically on the next start — check free storage (needs ~1GB) and retry.")
     }
 
     private fun getDeviceMappings(): List<ContainerService.DeviceMapping> {
