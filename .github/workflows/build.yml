@@ -141,6 +141,16 @@ jobs:
             tail -n 120 gradle-build.log > failure-excerpt.txt
           fi
           emit_annotation "Gradle build failed" failure-excerpt.txt
+          # The actual compiler diagnostics live ABOVE the 'What went wrong'
+          # block — surface them as their own annotation.
+          if grep -qE "^e: " gradle-build.log; then
+            grep -E "^e: " gradle-build.log | head -60 > kotlin-errors.txt
+            emit_annotation "Kotlin compilation errors" kotlin-errors.txt
+          fi
+          if grep -qE "^> Task .*FAILED" gradle-build.log; then
+            grep -E "^> Task .*FAILED" gradle-build.log | head -10 > failed-tasks.txt
+            emit_annotation "Failed Gradle tasks" failed-tasks.txt
+          fi
         else
           tail -n 20 gradle-build.log
         fi
