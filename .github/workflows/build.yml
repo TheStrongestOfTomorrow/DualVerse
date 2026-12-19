@@ -170,14 +170,15 @@ jobs:
         if-no-files-found: error
 
     - name: Upload Release APK Artifact
+      # Skipped entirely while signing secrets are unconfigured (the unsigned
+      # fallback would only produce a "no files found" warning annotation).
+      if: steps.signing.outputs.available == 'true'
       uses: actions/upload-artifact@v7
       with:
         name: DualVerse-Release
         path: app/build/outputs/apk/release/app-release.apk
         retention-days: 30
-        # Signed builds must produce the APK; the unsigned fallback (secrets
-        # not configured yet) only warns so runs stay green.
-        if-no-files-found: ${{ steps.signing.outputs.available == 'true' && 'error' || 'warn' }}
+        if-no-files-found: error
 
     # ---- Release steps (signed main pushes only — never PRs, never unsigned) ----
     - name: Prepare release files
