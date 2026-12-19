@@ -165,6 +165,9 @@ object RomManager {
             val elapsed = System.currentTimeMillis() - startTime
             Log.i(TAG, "ROM extraction completed in ${elapsed}ms, result: $result")
 
+            // Fresh extraction: let the io.twoyi path scrub run again on it.
+            File(context.dataDir, ".dv_paths_patched_v1").delete()
+
             progressCallback?.invoke(100)
 
             if (result == 0) {
@@ -252,6 +255,139 @@ object RomManager {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to create loader symlink", e)
         }
+    }
+
+    /**
+     * Prepares the extracted rootfs for the patched TwoYi stack:
+     *
+     *  - `<dataDir>/d -> <dataDir>/rootfs` — the patched libtwoyi.so boots
+     *    `./init` with cwd `/data/data/com.dualverse/d` (same byte length as
+     *    the upstream `/data/data/io.twoyi/rootfs`), and the goldfish render
+     *    + input sockets live under that prefix.
+     *  - `<dataDir>/loader64 -> libloader.so` — upstream RomManager creates
+     *    this exact symlink; the container init may exec it.
+     *  - Rewrites any remaining `/data/data/io.twoyi/...` literals inside the
+     *    extracted rootfs (scripts, configs, guest binaries) with the same
+     *    same-length substitutions used for the shipped .so files.
+     *    Marker-guarded: runs once after extraction.
+     */
+    fun ensureTwoyiCompat(context: Context) {
+        val rootfs = getRootfsDir(context)
+        if (!rootfs.isDirectory) return
+
+        // dataDir/d -> rootfs (boot cwd for the patched renderer)
+        val alias = File(context.dataDir, "d")
+        try {
+            // Unlink whatever is there (never rootfs itself — different name),
+            // then recreate. unlink fails harmlessly if the path is absent.
+            android.system.Os.unlink(alias.absolutePath)
+        } catch (e: Exception) {
+            // absent — fine
+        }
+        try {
+            android.system.Os.symlink(rootfs.absolutePath, alias.absolutePath)
+            Log.i(TAG, "Created boot alias: ${alias.absolutePath} -> ${rootfs.absolutePath}")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to create boot alias", e)
+        }
+
+        // dataDir/loader64 -> libloader.so (upstream convention)
+        try {
+            android.system.Os.unlink(File(context.dataDir, "loader64").absolutePath)
+        } catch (e: Exception) {
+            // absent — fine
+        }
+        try {
+            val loader = File(context.applicationInfo.nativeLibraryDir, "libloader.so")
+            android.system.Os.symlink(loader.absolutePath, File(context.dataDir, "loader64").absolutePath)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to create loader64 symlink", e)
+        }
+
+        scrubTwoyiPaths(context)
+    }
+
+    /**
+     * Same-length rewrite of upstream io.twoyi paths inside the extracted
+     * rootfs — byte-safe for ELF files (string tables keep their offsets):
+     *   /data/data/io.twoyi/rootfs  (26) -> /data/data/com.dualverse/d  (26)
+     *   /data/data/io.twoyi/log.txt (27) -> /data/data/com.dualverse/lg (27)
+     */
+    private fun scrubTwoyiPaths(context: Context) {
+        val marker = File(context.dataDir, ".dv_paths_patched_v1")
+        if (marker.exists()) return
+
+        val replacements = listOf(
+            "/data/data/io.twoyi/rootfs".toByteArray(Charsets.US_ASCII) to
+                "/data/data/com.dualverse/d".toByteArray(Charsets.US_ASCII),
+            "/data/data/io.twoyi/log.txt".toByteArray(Charsets.US_ASCII) to
+                "/data/data/com.dualverse/lg".toByteArray(Charsets.US_ASCII)
+        )
+        replacements.forEach { (old, new) ->
+            require(old.size == new.size) { "path rewrite must be same-length" }
+        }
+
+        val rootfs = getRootfsDir(context)
+        var patchedFiles = 0
+        var patchedHits = 0
+        rootfs.walkTopDown().forEach { file ->
+            try {
+                if (!file.isFile || file.length() > 30L * 1024 * 1024) return@forEach
+                val data = file.readBytes()
+                var current = data
+                var hits = 0
+                for ((old, new) in replacements) {
+                    if (containsSubArray(current, old)) {
+                        current = replaceSubArray(current, old, new)
+                        hits += countSubArray(data, old)
+                    }
+                }
+                if (hits > 0) {
+                    file.writeBytes(current)
+                    patchedFiles++
+                    patchedHits += hits
+                }
+            } catch (e: Exception) {
+                // Unreadable/transient files are skipped — best effort.
+            }
+        }
+        marker.writeText("files=$patchedFiles hits=$patchedHits\n")
+        Log.i(TAG, "Scrubbed io.twoyi paths in rootfs: $patchedFiles file(s), $patchedHits hit(s)")
+    }
+
+    private fun containsSubArray(haystack: ByteArray, needle: ByteArray): Boolean =
+        indexOfSubArray(haystack, needle) >= 0
+
+    private fun countSubArray(haystack: ByteArray, needle: ByteArray): Int {
+        var count = 0
+        var i = indexOfSubArray(haystack, needle)
+        while (i >= 0) {
+            count++
+            i = indexOfSubArray(haystack, needle, i + needle.size)
+        }
+        return count
+    }
+
+    private fun indexOfSubArray(haystack: ByteArray, needle: ByteArray, from: Int = 0): Int {
+        if (needle.isEmpty() || haystack.size - from < needle.size) return -1
+        outer@ for (i in from..haystack.size - needle.size) {
+            for (j in needle.indices) {
+                if (haystack[i + j] != needle[j]) continue@outer
+            }
+            return i
+        }
+        return -1
+    }
+
+    private fun replaceSubArray(haystack: ByteArray, needle: ByteArray, replacement: ByteArray): ByteArray {
+        // Same-length replacement: mutate a copy in place.
+        val out = haystack.copyOf()
+        var i = indexOfSubArray(out, needle)
+        while (i >= 0) {
+            System.arraycopy(replacement, 0, out, i, replacement.size)
+            i = indexOfSubArray(out, needle, i + replacement.size)
+        }
+        return out
     }
 
     /**

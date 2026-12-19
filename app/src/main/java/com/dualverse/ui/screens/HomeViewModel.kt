@@ -1,10 +1,10 @@
 package com.dualverse.ui.screens
 
 import android.content.Context
-import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dualverse.core.accounts.AccountManager
+import com.dualverse.core.container.ContainerActivity
 import com.dualverse.core.virtualization.VirtualMachineManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -132,28 +132,16 @@ class HomeViewModel @Inject constructor(
     }
 
     fun cloneApp(packageName: String) {
+        // Bookkeeping only: the actual environment is the real TwoYi container
+        // (ContainerActivity), which boots on demand when Launch is pressed.
+        // The old flow started a mock VM first — and its bogus RAM check
+        // ("2048MB + 512MB headroom") rejected every real device.
         viewModelScope.launch {
             try {
-                // Wait for the environment instead of racing it: the old code
-                // fired startVirtualMachine() without joining, then cloned
-                // into a machine that wasn't up.
-                if (vmManager.state.value !is VirtualMachineManager.State.Running) {
-                    _uiState.update { it.copy(vmState = VmState.STARTING, message = "Starting environment…") }
-                    val start = vmManager.startVirtualMachine()
-                    if (start.isFailure) {
-                        _uiState.update { it.copy(
-                            vmState = VmState.ERROR,
-                            error = start.exceptionOrNull()?.message ?: "Failed to start the virtual environment"
-                        )}
-                        return@launch
-                    }
-                }
-
                 val instance = vmManager.createInstance(packageName)
                 Timber.i("Created instance for: $packageName")
                 _uiState.update { it.copy(
-                    vmState = VmState.RUNNING,
-                    message = "Clone created: ${labelFor(packageName)} (${instance.id})",
+                    message = "Clone ready: ${labelFor(packageName)} (${instance.id}) — tap Launch",
                     error = null
                 )}
             } catch (e: Exception) {
@@ -164,19 +152,15 @@ class HomeViewModel @Inject constructor(
     }
 
     fun launchGame(packageName: String) {
-        val intent = context.packageManager.getLaunchIntentForPackage(packageName)
-        if (intent == null) {
+        // Launch inside the real TwoYi container: the container screen boots
+        // the ROM, installs this app's APK into it (adb) and starts it there —
+        // a true second instance, not just the host app.
+        if (context.packageManager.getLaunchIntentForPackage(packageName) == null) {
             _uiState.update { it.copy(error = "${labelFor(packageName)} is not installed on this device") }
             return
         }
-        try {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
-            _uiState.update { it.copy(message = "Launching ${labelFor(packageName)}…") }
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to launch $packageName")
-            _uiState.update { it.copy(error = "Could not launch ${labelFor(packageName)}") }
-        }
+        _uiState.update { it.copy(message = "Opening container for ${labelFor(packageName)}…") }
+        ContainerActivity.launch(context, packageName)
     }
 
     fun cloneGame(packageName: String) = cloneApp(packageName)
