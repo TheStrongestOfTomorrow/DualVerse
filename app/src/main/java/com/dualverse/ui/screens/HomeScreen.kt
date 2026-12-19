@@ -40,7 +40,25 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scaffoldState = rememberBottomSheetScaffoldState()
+    val snackbarHostState = remember { SnackbarHostState() }
 
+    // Surface errors and success messages — previously the error snackbar was
+    // emitted outside any layout and was effectively invisible.
+    LaunchedEffect(uiState.error, uiState.message) {
+        val err = uiState.error
+        when {
+            err != null -> {
+                snackbarHostState.showSnackbar(err)
+                viewModel.clearError()
+            }
+            uiState.message != null -> {
+                snackbarHostState.showSnackbar(uiState.message ?: "")
+                viewModel.clearMessage()
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     BottomSheetScaffold(
         scaffoldState = scaffoldState,
         sheetContent = {
@@ -158,23 +176,14 @@ fun HomeScreen(
         )
     }
 
-    // Error handling
-    AnimatedVisibility(
-        visible = uiState.error != null,
-        enter = fadeIn(),
-        exit = fadeOut()
-    ) {
-        Snackbar(
-            modifier = Modifier.padding(16.dp),
-            action = {
-                TextButton(onClick = { viewModel.clearError() }) {
-                    Text("Dismiss")
-                }
-            }
-        ) {
-            Text(uiState.error ?: "")
-        }
-    }
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 96.dp)
+    )
+    } // Box
 }
 
 @Composable
@@ -397,7 +406,8 @@ data class HomeUiState(
     val installedGames: List<AppInfo> = emptyList(),
     val activeSessions: List<SessionInfo> = emptyList(),
     val popularGames: List<GameInfo> = emptyList(),
-    val error: String? = null
+    val error: String? = null,
+    val message: String? = null
 )
 
 enum class VmState {
