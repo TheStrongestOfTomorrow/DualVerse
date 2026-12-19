@@ -280,7 +280,7 @@ object RomManager {
         try {
             // Unlink whatever is there (never rootfs itself — different name),
             // then recreate. unlink fails harmlessly if the path is absent.
-            android.system.Os.unlink(alias.absolutePath)
+            android.system.Os.remove(alias.absolutePath)
         } catch (e: Exception) {
             // absent — fine
         }
@@ -293,7 +293,7 @@ object RomManager {
 
         // dataDir/loader64 -> libloader.so (upstream convention)
         try {
-            android.system.Os.unlink(File(context.dataDir, "loader64").absolutePath)
+            android.system.Os.remove(File(context.dataDir, "loader64").absolutePath)
         } catch (e: Exception) {
             // absent — fine
         }
