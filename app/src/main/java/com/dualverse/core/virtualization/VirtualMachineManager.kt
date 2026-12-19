@@ -206,26 +206,19 @@ class VirtualMachineManager(
      */
     fun allocateResources(config: ResourceConfig): Result<AllocationResult> {
         return try {
-            // Device-wide memory, NOT Runtime.maxMemory() (that's the Java
-            // heap, ~256MB, which made this check fail on every device).
+            // Never block on RAM: TwoYi-style containers don't preallocate
+            // memory — they share the host's. The old check compared 2048MB
+            // against free RAM + a 512MB headroom and rejected every real
+            // device ("i need 2gb free ram" — nobody asked for that).
+            // Only log the numbers for diagnostics.
             val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val memoryInfo = ActivityManager.MemoryInfo()
             activityManager.getMemoryInfo(memoryInfo)
-            val availableMemory = memoryInfo.availMem / (1024 * 1024)
-            val totalMemory = memoryInfo.totalMem / (1024 * 1024)
-            val requiredMemory = config.memoryMB
-
-            if (totalMemory < requiredMemory) {
-                return Result.failure(
-                    IllegalStateException("Not enough RAM: ${requiredMemory}MB needed, device has ${totalMemory}MB total")
-                )
-            }
-            // Keep ~512MB of headroom so the host device stays responsive.
-            if (requiredMemory + 512 > availableMemory) {
-                return Result.failure(
-                    IllegalStateException("Insufficient free memory: ${requiredMemory}MB + 512MB headroom needed, ${availableMemory}MB currently free. Close other apps and retry.")
-                )
-            }
+            Timber.i(
+                "Memory: total=${memoryInfo.totalMem / (1024 * 1024)}MB " +
+                    "available=${memoryInfo.availMem / (1024 * 1024)}MB " +
+                    "requested=${config.memoryMB}MB (not preallocated — container shares host RAM)"
+            )
 
             val result = AllocationResult(
                 allocatedMemoryMB = config.memoryMB,

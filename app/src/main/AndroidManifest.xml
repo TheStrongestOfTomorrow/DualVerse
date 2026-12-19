@@ -58,6 +58,14 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- TwoYi container screen (boots the bundled ROM, renders + input) -->
+        <activity
+            android:name=".core.container.ContainerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode|density|smallestScreenSize"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.DualVerse" />
+
         <!-- Virtualization Service -->
         <service
             android:name=".core.virtualization.VirtualizationService"

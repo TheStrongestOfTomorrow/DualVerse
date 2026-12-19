@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dualverse.core.container.ContainerActivity
 import com.dualverse.core.virtualization.VirtualMachineManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -93,19 +94,12 @@ class AccountsViewModel @Inject constructor(
             _uiState.update { it.copy(message = "No app linked to \"${account.appName}\"") }
             return
         }
-        val intent = context.packageManager.getLaunchIntentForPackage(packageName)
-        if (intent == null) {
+        if (context.packageManager.getLaunchIntentForPackage(packageName) == null) {
             _uiState.update { it.copy(error = "${account.appName} is not installed on this device") }
             return
         }
-        try {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
-            _uiState.update { it.copy(message = "Launching ${account.appName}…") }
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to launch %s", packageName)
-            _uiState.update { it.copy(error = "Could not launch ${account.appName}") }
-        }
+        _uiState.update { it.copy(message = "Opening container for ${account.appName}…") }
+        ContainerActivity.launch(context, packageName)
     }
 
     fun clearMessage() {
@@ -156,32 +150,18 @@ class GamesViewModel @Inject constructor(
     }
 
     fun launchGame(packageName: String) {
-        val intent = context.packageManager.getLaunchIntentForPackage(packageName)
-        if (intent == null) {
+        // Boot the real container and run the app inside it (second instance).
+        if (context.packageManager.getLaunchIntentForPackage(packageName) == null) {
             _uiState.update { it.copy(message = "${nameFor(packageName)} is not installed on this device") }
             return
         }
-        try {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
-            _uiState.update { it.copy(message = "Launching ${nameFor(packageName)}…") }
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to launch %s", packageName)
-            _uiState.update { it.copy(message = "Could not launch ${nameFor(packageName)}") }
-        }
+        _uiState.update { it.copy(message = "Opening container for ${nameFor(packageName)}…") }
+        ContainerActivity.launch(context, packageName)
     }
 
     fun cloneGame(packageName: String) {
         viewModelScope.launch {
             try {
-                if (vmManager.state.value !is VirtualMachineManager.State.Running) {
-                    _uiState.update { it.copy(message = "Starting environment…") }
-                    val start = vmManager.startVirtualMachine()
-                    if (start.isFailure) {
-                        _uiState.update { it.copy(message = start.exceptionOrNull()?.message ?: "Failed to start the environment") }
-                        return@launch
-                    }
-                }
                 val instance = vmManager.createInstance(packageName)
                 _uiState.update { state ->
                     state.copy(
@@ -190,7 +170,7 @@ class GamesViewModel @Inject constructor(
                                 game.copy(isCloned = true, accountCount = game.accountCount + 1)
                             } else game
                         },
-                        message = "Cloned ${nameFor(packageName)} (${instance.id})"
+                        message = "Cloned ${nameFor(packageName)} (${instance.id}) — tap Launch"
                     )
                 }
             } catch (e: Exception) {
